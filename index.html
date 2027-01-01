@@ -14,31 +14,73 @@ html,body{height:100%;margin:0}body{display:flex;flex-direction:column;backgroun
 iframe{flex:1;width:100%;border:0;display:block;min-height:0}
 footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 16px;border-top:1px solid var(--line);font-size:14px;color:var(--mut)}
 label{cursor:pointer;display:inline-flex;align-items:center;min-height:44px;font-weight:600;color:var(--ink)}
-input{position:absolute;opacity:0;width:1px;height:1px}label:focus-within{outline:3px solid #ff7a1a;outline-offset:2px;border-radius:8px}
+input.f,input.u{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+form{position:relative}input[type=password]{display:block;width:100%;min-height:52px;font:inherit;padding:0 16px;margin-bottom:12px;border:0;border-radius:12px;background:var(--bg);color:var(--ink)}
+button{font:inherit;font-weight:600;cursor:pointer;border:0;min-height:52px;padding:0 22px;border-radius:12px;background:var(--ink);color:var(--bg)}button:disabled{opacity:.6}button.l{background:none;color:var(--ink);padding:0;text-decoration:underline;min-height:44px;margin-top:10px}
+:focus-visible{outline:3px solid #ff7a1a;outline-offset:2px}footer span:last-child{display:flex;gap:20px}footer button.l{margin:0;text-decoration:none}body.blind iframe{visibility:hidden}label:focus-within{outline:3px solid #ff7a1a;outline-offset:2px;border-radius:8px}
 main{flex:1;overflow:auto;padding:48px 24px;background:var(--band)}main div{max-width:460px;margin:auto}
 main img{width:84px;border-radius:19px;display:block}h1{font-size:32px;line-height:1.1;margin:24px 0 12px}p{margin:0 0 16px}ol{padding-left:22px;margin:0 0 24px}li{margin-bottom:10px}
-main label{background:var(--ink);color:var(--bg);padding:0 22px;min-height:52px;border-radius:12px}
+#auf{width:100%;line-height:1.25;margin-bottom:28px}main label{background:var(--ink);color:var(--bg);padding:0 22px;min-height:52px;border-radius:12px}
 #err{font-weight:600;margin-top:16px}
 </style></head><body>
 <main id="start" hidden><div><img src="icon-180.png" alt="">
 <section id="inst" hidden><h1>Kompass auf den Home-Bildschirm holen</h1><ol><li>In Safari auf „Teilen“ tippen (je nach Version hinter „…“).</li><li>„Zum Home-Bildschirm“ wählen.</li><li>Kompass vom Home-Bildschirm öffnen und dort deine Datei laden.</li></ol></section>
 <section id="load"><h1>Deine Datei laden</h1><p>Wähle deine Datei aus der Cloud oder der Dateien-App. Sie bleibt nur auf diesem Gerät.</p><label>Datei wählen<input type="file" class="f" accept=".html,text/html"></label></section>
+<section id="neu" hidden><h1>Passwort festlegen</h1><p>Damit werden deine Daten auf diesem Gerät verschlüsselt. Die App speichert und verschickt es nicht. Mindestens 8 Zeichen.</p>
+<form id="fn"><input class="u" type="text" autocomplete="username" value="Kompass" tabindex="-1" aria-hidden="true" readonly><input id="p1" type="password" autocomplete="new-password" minlength="8" required placeholder="Passwort" aria-label="Passwort"><input id="p2" type="password" autocomplete="new-password" minlength="8" required placeholder="Passwort wiederholen" aria-label="Passwort wiederholen"><button>Festlegen</button></form></section>
+<section id="bio" hidden><h1>Mit Gesicht oder Finger entsperren?</h1><p>Dann öffnest du die App mit Face ID oder Touch ID. Dein Gerät legt dafür einen Passkey „Kompass“ an. Dein Passwort funktioniert weiterhin.</p><button id="ja" type="button">Einschalten</button><br><button id="nein" class="l" type="button">Nur Passwort nutzen</button></section>
+<section id="zu" hidden><h1>Gesperrt</h1><button id="auf" type="button" hidden>Face ID oder Touch ID nutzen</button><form id="fz"><input class="u" type="text" autocomplete="username" value="Kompass" tabindex="-1" aria-hidden="true" readonly><input id="p0" type="password" autocomplete="current-password" required placeholder="Passwort" aria-label="Passwort"><button>Entsperren</button></form>
+<button id="bioan" class="l" type="button" hidden>Face ID oder Touch ID einrichten</button><br><button id="weg" class="l" type="button">Passwort vergessen?</button><div id="weg2" hidden><p>Ohne Passwort sind die Daten hier nicht mehr lesbar. Du kannst sie löschen und deine Datei neu laden.</p><button id="weg3" class="l" type="button">Daten auf diesem Gerät löschen</button></div></section>
 <p id="err" role="alert"></p></div></main>
 <iframe id="app" title="Inhalt" hidden></iframe>
-<footer id="bar" hidden><span id="st"></span><label>Neue Datei laden<input type="file" class="f" accept=".html,text/html"></label></footer>
+<footer id="bar" hidden><span id="st"></span><span><button id="lock" class="l" type="button">Sperren</button><label>Neue Datei laden<input type="file" class="f" accept=".html,text/html"></label></span></footer>
 <script>
 const $=i=>document.getElementById(i);
 const db=(mode,fn)=>new Promise((ok,no)=>{const r=indexedDB.open('kompass',1);r.onupgradeneeded=()=>r.result.createObjectStore('d');r.onerror=()=>no(r.error);
  r.onsuccess=()=>{const t=r.result.transaction('d',mode),q=fn(t.objectStore('d'));t.oncomplete=()=>{ok(q.result);r.result.close()};t.onabort=t.onerror=()=>no(t.error)}});
-function show(d){$('start').hidden=!!d;$('app').hidden=$('bar').hidden=!d;
- if(d){$('app').srcdoc=d.html;$('st').textContent='Datei vom '+new Date(d.stand).toLocaleDateString('de-DE')}}
-function msg(t){$('err').textContent=t;if(!$('bar').hidden)$('st').textContent=t}
+// Inhalt liegt nur verschluesselt (AES-256-GCM) auf dem Geraet. Der zufaellige Datenschluessel liegt nur verpackt daneben:
+// einmal mit dem Passwort (PBKDF2-SHA256), auf Wunsch zusaetzlich mit einem Passkey (WebAuthn PRF, Face ID/Touch ID).
+const IT=600000,te=new TextEncoder(),rnd=n=>crypto.getRandomValues(new Uint8Array(n));
+let key=null,roh=null,will=false,offen=null,rec=null,weg=0;
+const ableiten=async(pw,s,it)=>crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:s,iterations:it},await crypto.subtle.importKey('raw',te.encode(pw.normalize('NFC')),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const aes=r=>crypto.subtle.importKey('raw',r,'AES-GCM',false,['encrypt','decrypt']);
+const packen=async(k,x)=>{const iv=rnd(12);return{iv,ct:await crypto.subtle.encrypt({name:'AES-GCM',iv},k,x)}},auspacken=(k,o)=>crypto.subtle.decrypt({name:'AES-GCM',iv:o.iv},k,o.ct);
+const ablegen=async n=>{await db('readwrite',s=>s.put(n,'x'));rec=n};
+async function sichern(d,kopf=rec){await ablegen({...kopf,daten:await packen(key,te.encode(d.html)),stand:d.stand});navigator.storage?.persist?.()}
+async function oeffnen(r){roh=new Uint8Array(r);key=await aes(roh);return new TextDecoder().decode(await auspacken(key,rec.daten))}
+// Passkey: liefert nach Gesicht/Finger ein Geheimnis, das nur dieses Geraet bzw. der Schluesselbund kennt
+let bioGeht=false;const bioTest=(async()=>{try{const P=window.PublicKeyCredential;if(!P||!await P.isUserVerifyingPlatformAuthenticatorAvailable())return;
+ const c=await P.getClientCapabilities?.();bioGeht=c?.['extension:prf']!==false}catch(e){}})();
+const prfKey=async g=>crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(),info:te.encode('kompass')},await crypto.subtle.importKey('raw',g,'HKDF',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const prf=c=>c?.getClientExtensionResults().prf?.results?.first;
+const fragen=b=>navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:b.id,transports:['internal']}],userVerification:'required',timeout:60000,extensions:{prf:{eval:{first:b.salt}}}}}).then(prf);
+async function bioAn(){const b={salt:rnd(32)},c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Kompass'},user:{id:rnd(16),name:'Kompass',displayName:'Kompass'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},timeout:60000,extensions:{prf:{eval:{first:b.salt}}}}});
+ b.id=c.rawId;const g=prf(c)||await fragen(b);if(!g)return false;await ablegen({...rec,bio:{...b,...await packen(await prfKey(g),roh)},nein:false});return true}
+function bild(n){for(const i of['inst','load','neu','bio','zu'])$(i).hidden=i!=n;$('start').hidden=!n;$('app').hidden=$('bar').hidden=!!n;$('weg2').hidden=true;$('auf').hidden=!(bioGeht&&rec?.bio);$('bioan').hidden=!bioGeht||!!rec?.bio;msg('');if(n!='')$('app').srcdoc=''}
+function zeigen(html,stand){bild('');$('app').srcdoc=html;$('st').textContent='Datei vom '+new Date(stand).toLocaleDateString('de-DE')}
+function weiter(html,stand){if(bioGeht&&!rec.bio&&(will||!rec.nein)){offen={html,stand};bild('bio')}else zeigen(html,stand);will=false}
+function sperren(){if(!key)return;key=roh=offen=null;bild('zu')}
+function msg(t){$('err').textContent=t;if(t&&!$('bar').hidden)$('st').textContent=t}
+const form=(id,fn)=>$(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');if(b.disabled)return;b.disabled=true;msg('');try{await fn()}catch(x){msg('Das hat nicht geklappt. Bitte noch einmal versuchen.')}b.disabled=false});
+form('fn',async()=>{const p=$('p1').value;if(p.length<8)return msg('Bitte mindestens 8 Zeichen.');if(p!==$('p2').value)return msg('Die Passwörter sind verschieden.');
+ const salt=rnd(16),pk=await ableiten(p,salt,IT);roh=rnd(32);key=await aes(roh);
+ try{await sichern(offen,{v:3,pw:{it:IT,salt,...await packen(pk,roh)}})}catch(e){key=roh=null;throw e}
+ const d=offen;offen=null;$('p1').value=$('p2').value='';document.activeElement?.blur();weiter(d.html,d.stand)});
+form('fz',async()=>{const pk=await ableiten($('p0').value,rec.pw.salt,rec.pw.it);let r;try{r=await auspacken(pk,rec.pw)}catch(e){$('p0').value='';return msg('Falsches Passwort.')}
+ const t=await oeffnen(r);$('p0').value='';document.activeElement?.blur();weiter(t,rec.stand)});
+$('ja').onclick=async()=>{$('ja').disabled=true;msg('');try{if(await bioAn()){const d=offen;offen=null;zeigen(d.html,d.stand)}else{bioGeht=false;msg('Dein Gerät unterstützt das noch nicht, dafür braucht es mindestens iOS oder iPadOS 18. Nutze bitte dein Passwort.')}}catch(e){msg('Nicht eingeschaltet. Du kannst es noch einmal versuchen.')}$('ja').disabled=false};
+$('nein').onclick=async()=>{const d=offen;offen=null;try{await ablegen({...rec,nein:true})}catch(e){}zeigen(d.html,d.stand)};
+$('auf').onclick=async()=>{$('auf').disabled=true;msg('');try{const g=await fragen(rec.bio);zeigen(await oeffnen(await auspacken(await prfKey(g),rec.bio)),rec.stand)}catch(e){msg('Nicht erkannt. Versuche es noch einmal oder nimm dein Passwort.')}$('auf').disabled=false};
+$('bioan').onclick=()=>{will=true;msg('Gib einmal dein Passwort ein, danach kannst du es einschalten.');$('p0').focus()};
 document.querySelectorAll('.f').forEach(i=>i.addEventListener('change',async()=>{const f=i.files[0];i.value='';if(!f)return;
  try{const html=await f.text();if(!html.includes('name="kompass-datei"'))return msg('Diese Datei passt nicht.');
-  const d={html,stand:f.lastModified||Date.now()};await db('readwrite',s=>s.put(d,'x'));navigator.storage?.persist?.();msg('');show(d)}
+  const d={html,stand:f.lastModified||Date.now()};if(key){await sichern(d);zeigen(d.html,d.stand)}else if(rec?.v==3)return;else{offen=d;bild('neu')}}
  catch(e){msg('Laden hat nicht geklappt. Bitte noch einmal versuchen.')}}));
+$('lock').onclick=sperren;$('weg').onclick=()=>$('weg2').hidden=false;
+$('weg3').onclick=async()=>{await db('readwrite',s=>s.delete('x'));rec=null;bild('load')};
+// Im Hintergrund sofort verdecken, nach einer Minute sperren
+document.addEventListener('visibilitychange',()=>{const h=document.visibilityState=='hidden';document.body.classList.toggle('blind',h);if(h)weg=Date.now();else if(weg&&Date.now()-weg>6e4)sperren()});
 const app=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches,ios=/iPhone|iPad|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
-if(ios&&!app){$('inst').hidden=false;$('load').hidden=true}
-db('readonly',s=>s.get('x')).then(show,()=>show(null));
-navigator.serviceWorker?.register('sw.js').catch(()=>{});
+Promise.all([db('readonly',s=>s.get('x')).catch(()=>null),bioTest]).then(([d])=>{rec=d;if(ios&&!app)bild('inst');else if(d?.v==3)bild('zu');else if(d?.html){offen=d;bild('neu')}else bild('load')});
+const sw=navigator.serviceWorker;if(sw){const alt=!!sw.controller;sw.addEventListener('controllerchange',()=>{if(alt&&!key&&!$('p0').value&&!$('p1').value)location.reload()});sw.register('sw.js').catch(()=>{})}
 </script></body></html>
