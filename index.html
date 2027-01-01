@@ -28,7 +28,7 @@ main img{width:84px;border-radius:19px;display:block}h1{font-size:32px;line-heig
 <section id="load"><h1>Deine Datei laden</h1><p>Wähle deine Datei aus der Cloud oder der Dateien-App. Sie bleibt nur auf diesem Gerät.</p><label>Datei wählen<input type="file" class="f" accept=".html,text/html"></label></section>
 <section id="neu" hidden><h1>Passwort festlegen</h1><p>Damit werden deine Daten auf diesem Gerät verschlüsselt. Die App speichert und verschickt es nicht. Mindestens 8 Zeichen.</p>
 <form id="fn"><input class="u" type="text" autocomplete="username" value="Kompass" tabindex="-1" aria-hidden="true" readonly><input id="p1" type="password" autocomplete="new-password" minlength="8" required placeholder="Passwort" aria-label="Passwort"><input id="p2" type="password" autocomplete="new-password" minlength="8" required placeholder="Passwort wiederholen" aria-label="Passwort wiederholen"><button>Festlegen</button></form></section>
-<section id="bio" hidden><h1>Mit Gesicht oder Finger entsperren?</h1><p>Dann öffnest du die App mit Face ID oder Touch ID. Dein Gerät legt dafür einen Passkey „Kompass“ an. Dein Passwort funktioniert weiterhin.</p><button id="ja" type="button">Einschalten</button><br><button id="nein" class="l" type="button">Nur Passwort nutzen</button></section>
+<section id="bio" hidden><h1>Mit Gesicht oder Finger entsperren?</h1><p>Dann öffnest du die App mit Face ID oder Touch ID. Dein Gerät legt dafür einen Passkey „Kompass“ an, am besten in Apple „Passwörter“. Dein Passwort funktioniert weiterhin.</p><button id="ja" type="button">Einschalten</button><br><button id="nein" class="l" type="button">Nur Passwort nutzen</button></section>
 <section id="zu" hidden><h1>Gesperrt</h1><button id="auf" type="button" hidden>Face ID oder Touch ID nutzen</button><form id="fz"><input class="u" type="text" autocomplete="username" value="Kompass" tabindex="-1" aria-hidden="true" readonly><input id="p0" type="password" autocomplete="current-password" required placeholder="Passwort" aria-label="Passwort"><button>Entsperren</button></form>
 <button id="bioan" class="l" type="button" hidden>Face ID oder Touch ID einrichten</button><br><button id="weg" class="l" type="button">Passwort vergessen?</button><div id="weg2" hidden><p>Ohne Passwort sind die Daten hier nicht mehr lesbar. Du kannst sie löschen und deine Datei neu laden.</p><button id="weg3" class="l" type="button">Daten auf diesem Gerät löschen</button></div></section>
 <p id="err" role="alert"></p></div></main>
@@ -39,7 +39,8 @@ const $=i=>document.getElementById(i);
 const db=(mode,fn)=>new Promise((ok,no)=>{const r=indexedDB.open('kompass',1);r.onupgradeneeded=()=>r.result.createObjectStore('d');r.onerror=()=>no(r.error);
  r.onsuccess=()=>{const t=r.result.transaction('d',mode),q=fn(t.objectStore('d'));t.oncomplete=()=>{ok(q.result);r.result.close()};t.onabort=t.onerror=()=>no(t.error)}});
 // Inhalt liegt nur verschluesselt (AES-256-GCM) auf dem Geraet. Der zufaellige Datenschluessel liegt nur verpackt daneben:
-// einmal mit dem Passwort (PBKDF2-SHA256), auf Wunsch zusaetzlich mit einem Passkey (WebAuthn PRF, Face ID/Touch ID).
+// einmal mit dem Passwort (PBKDF2-SHA256), auf Wunsch zusaetzlich mit einem Zufallsgeheimnis, das als Nutzerkennung im Passkey steckt.
+// Das Geraet gibt den Passkey erst nach Gesicht/Finger/Geraetecode frei. Bewusst ohne PRF, weil das nicht jeder Passwort-Manager kann.
 const IT=600000,te=new TextEncoder(),rnd=n=>crypto.getRandomValues(new Uint8Array(n));
 let key=null,roh=null,will=false,offen=null,rec=null,weg=0;
 const ableiten=async(pw,s,it)=>crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:s,iterations:it},await crypto.subtle.importKey('raw',te.encode(pw.normalize('NFC')),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
@@ -48,17 +49,17 @@ const packen=async(k,x)=>{const iv=rnd(12);return{iv,ct:await crypto.subtle.encr
 const ablegen=async n=>{await db('readwrite',s=>s.put(n,'x'));rec=n};
 async function sichern(d,kopf=rec){await ablegen({...kopf,daten:await packen(key,te.encode(d.html)),stand:d.stand});navigator.storage?.persist?.()}
 async function oeffnen(r){roh=new Uint8Array(r);key=await aes(roh);return new TextDecoder().decode(await auspacken(key,rec.daten))}
-// Passkey: liefert nach Gesicht/Finger ein Geheimnis, das nur dieses Geraet bzw. der Schluesselbund kennt
-let bioGeht=false;const bioTest=(async()=>{try{const P=window.PublicKeyCredential;if(!P||!await P.isUserVerifyingPlatformAuthenticatorAvailable())return;
- const c=await P.getClientCapabilities?.();bioGeht=c?.['extension:prf']!==false}catch(e){}})();
-const prfKey=async g=>crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(),info:te.encode('kompass')},await crypto.subtle.importKey('raw',g,'HKDF',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
-const prf=c=>c?.getClientExtensionResults().prf?.results?.first;
-const fragen=b=>navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:b.id,transports:['internal']}],userVerification:'required',timeout:60000,extensions:{prf:{eval:{first:b.salt}}}}}).then(prf);
-async function bioAn(){const b={salt:rnd(32)},c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Kompass'},user:{id:rnd(16),name:'Kompass',displayName:'Kompass'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'preferred',userVerification:'required'},timeout:60000,extensions:{prf:{eval:{first:b.salt}}}}});
- b.id=c.rawId;const g=prf(c)||await fragen(b);if(!g)return false;await ablegen({...rec,bio:{...b,...await packen(await prfKey(g),roh)},nein:false});return true}
-function bild(n){for(const i of['inst','load','neu','bio','zu'])$(i).hidden=i!=n;$('start').hidden=!n;$('app').hidden=$('bar').hidden=!!n;$('weg2').hidden=true;$('auf').hidden=!(bioGeht&&rec?.bio);$('bioan').hidden=!bioGeht||!!rec?.bio;msg('');if(n!='')$('app').srcdoc=''}
+let bioGeht=false;const bioTest=(async()=>{try{bioGeht=!!await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable()}catch(e){}})();
+const pkKey=async g=>crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(),info:te.encode('kompass')},await crypto.subtle.importKey('raw',g,'HKDF',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+const bioDa=()=>bioGeht&&!!rec?.bio?.uh;
+// Genau eine Abfrage: das Geheimnis ist beim Anlegen schon bekannt
+async function bioAn(){const g=rnd(32),c=await navigator.credentials.create({publicKey:{challenge:rnd(32),rp:{name:'Kompass'},user:{id:g,name:'Kompass',displayName:'Kompass'},pubKeyCredParams:[{type:'public-key',alg:-7},{type:'public-key',alg:-257}],authenticatorSelection:{authenticatorAttachment:'platform',residentKey:'required',requireResidentKey:true,userVerification:'required'},timeout:60000}});
+ await ablegen({...rec,bio:{uh:1,id:c.rawId,...await packen(await pkKey(g),roh)},nein:false})}
+async function bioAuf(){const b=rec.bio,c=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:b.id}],userVerification:'required',timeout:60000}}),g=c.response.userHandle;
+ if(!g?.byteLength){await ablegen({...rec,bio:null,nein:true});return null}return oeffnen(await auspacken(await pkKey(g),b))}
+function bild(n){for(const i of['inst','load','neu','bio','zu'])$(i).hidden=i!=n;$('start').hidden=!n;$('app').hidden=$('bar').hidden=!!n;$('weg2').hidden=true;$('auf').hidden=!bioDa();$('bioan').hidden=!bioGeht||bioDa();msg('');if(n!='')$('app').srcdoc=''}
 function zeigen(html,stand){bild('');$('app').srcdoc=html;$('st').textContent='Datei vom '+new Date(stand).toLocaleDateString('de-DE')}
-function weiter(html,stand){if(bioGeht&&!rec.bio&&(will||!rec.nein)){offen={html,stand};bild('bio')}else zeigen(html,stand);will=false}
+function weiter(html,stand){if(bioGeht&&!bioDa()&&(will||!rec.nein)){offen={html,stand};bild('bio')}else zeigen(html,stand);will=false}
 function sperren(){if(!key)return;key=roh=offen=null;bild('zu')}
 function msg(t){$('err').textContent=t;if(t&&!$('bar').hidden)$('st').textContent=t}
 const form=(id,fn)=>$(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');if(b.disabled)return;b.disabled=true;msg('');try{await fn()}catch(x){msg('Das hat nicht geklappt. Bitte noch einmal versuchen.')}b.disabled=false});
@@ -68,9 +69,10 @@ form('fn',async()=>{const p=$('p1').value;if(p.length<8)return msg('Bitte mindes
  const d=offen;offen=null;$('p1').value=$('p2').value='';document.activeElement?.blur();weiter(d.html,d.stand)});
 form('fz',async()=>{const pk=await ableiten($('p0').value,rec.pw.salt,rec.pw.it);let r;try{r=await auspacken(pk,rec.pw)}catch(e){$('p0').value='';return msg('Falsches Passwort.')}
  const t=await oeffnen(r);$('p0').value='';document.activeElement?.blur();weiter(t,rec.stand)});
-$('ja').onclick=async()=>{$('ja').disabled=true;msg('');try{if(await bioAn()){const d=offen;offen=null;zeigen(d.html,d.stand)}else{bioGeht=false;msg('Dein Gerät unterstützt das noch nicht, dafür braucht es mindestens iOS oder iPadOS 18. Nutze bitte dein Passwort.')}}catch(e){msg('Nicht eingeschaltet. Du kannst es noch einmal versuchen.')}$('ja').disabled=false};
+const grund=e=>' ('+(e?.name||'Fehler')+')';
+$('ja').onclick=async()=>{$('ja').disabled=true;msg('');try{await bioAn();const d=offen;offen=null;zeigen(d.html,d.stand)}catch(e){msg('Nicht eingeschaltet'+grund(e)+'. Mit „Nur Passwort nutzen“ geht es ohne weiter.')}$('ja').disabled=false};
 $('nein').onclick=async()=>{const d=offen;offen=null;try{await ablegen({...rec,nein:true})}catch(e){}zeigen(d.html,d.stand)};
-$('auf').onclick=async()=>{$('auf').disabled=true;msg('');try{const g=await fragen(rec.bio);zeigen(await oeffnen(await auspacken(await prfKey(g),rec.bio)),rec.stand)}catch(e){msg('Nicht erkannt. Versuche es noch einmal oder nimm dein Passwort.')}$('auf').disabled=false};
+$('auf').onclick=async()=>{$('auf').disabled=true;msg('');try{const t=await bioAuf();if(t==null){bild('zu');msg('Dein Passwort-Manager unterstützt das nicht. Nimm bitte dein Passwort.')}else zeigen(t,rec.stand)}catch(e){msg('Nicht erkannt'+grund(e)+'. Nimm sonst dein Passwort.')}$('auf').disabled=false};
 $('bioan').onclick=()=>{will=true;msg('Gib einmal dein Passwort ein, danach kannst du es einschalten.');$('p0').focus()};
 document.querySelectorAll('.f').forEach(i=>i.addEventListener('change',async()=>{const f=i.files[0];i.value='';if(!f)return;
  try{const html=await f.text();if(!html.includes('name="kompass-datei"'))return msg('Diese Datei passt nicht.');
