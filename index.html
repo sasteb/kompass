@@ -17,7 +17,7 @@ label{cursor:pointer;display:inline-flex;align-items:center;min-height:44px;font
 input.f,input.u{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
 form{position:relative}input[type=password]{display:block;width:100%;min-height:52px;font:inherit;padding:0 16px;margin-bottom:12px;border:0;border-radius:12px;background:var(--bg);color:var(--ink)}
 button{font:inherit;font-weight:600;cursor:pointer;border:0;min-height:52px;padding:0 22px;border-radius:12px;background:var(--ink);color:var(--bg)}button:disabled{opacity:.6}button.l{background:none;color:var(--ink);padding:0;text-decoration:underline;min-height:44px;margin-top:10px}
-:focus-visible{outline:3px solid #ff7a1a;outline-offset:2px}footer span:last-child{display:flex;gap:20px}footer button.l{margin:0;text-decoration:none}body.blind iframe{visibility:hidden}label:focus-within{outline:3px solid #ff7a1a;outline-offset:2px;border-radius:8px}
+:focus-visible{outline:3px solid #ff7a1a;outline-offset:2px}footer span:last-child{display:flex;gap:20px}footer button.l{margin:0;text-decoration:none}#ok{position:fixed;z-index:9;left:16px;right:16px;bottom:60px;max-width:460px;margin:auto;padding:16px 18px;border-radius:14px;background:#ff7a1a;color:#10223a;font-weight:600;box-shadow:0 6px 24px #0006;cursor:pointer}body.blind iframe{visibility:hidden}label:focus-within{outline:3px solid #ff7a1a;outline-offset:2px;border-radius:8px}
 main{flex:1;overflow:auto;padding:48px 24px;background:var(--band)}main div{max-width:460px;margin:auto}
 main img{width:84px;border-radius:19px;display:block}h1{font-size:32px;line-height:1.1;margin:24px 0 12px}p{margin:0 0 16px}ol{padding-left:22px;margin:0 0 24px}li{margin-bottom:10px}
 #auf{width:100%;line-height:1.25;margin-bottom:28px}main label{background:var(--ink);color:var(--bg);padding:0 22px;min-height:52px;border-radius:12px}
@@ -33,6 +33,7 @@ main img{width:84px;border-radius:19px;display:block}h1{font-size:32px;line-heig
 <button id="bioan" class="l" type="button" hidden>Face ID oder Touch ID einrichten</button><br><button id="weg" class="l" type="button">Passwort vergessen?</button><div id="weg2" hidden><p>Ohne Passwort sind die Daten hier nicht mehr lesbar. Du kannst sie löschen und deine Datei neu laden.</p><button id="weg3" class="l" type="button">Daten auf diesem Gerät löschen</button></div></section>
 <p id="err" role="alert"></p></div></main>
 <iframe id="app" title="Inhalt" hidden></iframe>
+<div id="ok" role="status" hidden></div>
 <footer id="bar" hidden><span id="st"></span><span><button id="lock" class="l" type="button">Sperren</button><label>Neue Datei laden<input type="file" class="f" accept=".html,text/html"></label></span></footer>
 <script>
 const $=i=>document.getElementById(i);
@@ -42,13 +43,14 @@ const db=(mode,fn)=>new Promise((ok,no)=>{const r=indexedDB.open('kompass',1);r.
 // einmal mit dem Passwort (PBKDF2-SHA256), auf Wunsch zusaetzlich mit einem Zufallsgeheimnis, das als Nutzerkennung im Passkey steckt.
 // Das Geraet gibt den Passkey erst nach Gesicht/Finger/Geraetecode frei. Bewusst ohne PRF, weil das nicht jeder Passwort-Manager kann.
 const IT=600000,te=new TextEncoder(),rnd=n=>crypto.getRandomValues(new Uint8Array(n));
-let key=null,roh=null,will=false,offen=null,rec=null,weg=0;
+let warte=null,key=null,roh=null,will=false,offen=null,rec=null,weg=0;
 const ableiten=async(pw,s,it)=>crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:s,iterations:it},await crypto.subtle.importKey('raw',te.encode(pw.normalize('NFC')),'PBKDF2',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 const aes=r=>crypto.subtle.importKey('raw',r,'AES-GCM',false,['encrypt','decrypt']);
 const packen=async(k,x)=>{const iv=rnd(12);return{iv,ct:await crypto.subtle.encrypt({name:'AES-GCM',iv},k,x)}},auspacken=(k,o)=>crypto.subtle.decrypt({name:'AES-GCM',iv:o.iv},k,o.ct);
 const ablegen=async n=>{await db('readwrite',s=>s.put(n,'x'));rec=n};
 async function sichern(d,kopf=rec){await ablegen({...kopf,daten:await packen(key,te.encode(d.html)),stand:d.stand});navigator.storage?.persist?.()}
-async function oeffnen(r){roh=new Uint8Array(r);key=await aes(roh);return new TextDecoder().decode(await auspacken(key,rec.daten))}
+async function oeffnen(r){roh=new Uint8Array(r);key=await aes(roh);let t=new TextDecoder().decode(await auspacken(key,rec.daten));
+ if(warte){const d=warte;warte=null;await sichern(d);geladen(d,t);t=d.html}return t}
 let bioGeht=false;const bioTest=(async()=>{try{bioGeht=!!await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable()}catch(e){}})();
 const pkKey=async g=>crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new Uint8Array(),info:te.encode('kompass')},await crypto.subtle.importKey('raw',g,'HKDF',false,['deriveKey']),{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 const bioDa=()=>bioGeht&&!!rec?.bio?.uh;
@@ -58,10 +60,13 @@ async function bioAn(){const g=rnd(32),c=await navigator.credentials.create({pub
 async function bioAuf(){const b=rec.bio,c=await navigator.credentials.get({publicKey:{challenge:rnd(32),allowCredentials:[{type:'public-key',id:b.id}],userVerification:'required',timeout:60000}}),g=c.response.userHandle;
  if(!g?.byteLength){await ablegen({...rec,bio:null,nein:true});return null}return oeffnen(await auspacken(await pkKey(g),b))}
 function bild(n){for(const i of['inst','load','neu','bio','zu'])$(i).hidden=i!=n;$('start').hidden=!n;$('app').hidden=$('bar').hidden=!!n;$('weg2').hidden=true;$('auf').hidden=!bioDa();$('bioan').hidden=!bioGeht||bioDa();msg('');if(n!='')$('app').srcdoc=''}
-function zeigen(html,stand){bild('');$('app').srcdoc=html;$('st').textContent='Datei vom '+new Date(stand).toLocaleDateString('de-DE')}
+function zeigen(html,stand){bild('');$('app').srcdoc=html;$('st').textContent='Stand '+new Date(stand).toLocaleDateString('de-DE')}
+let uhr;function melden(t){$('ok').textContent=t;$('ok').hidden=false;clearTimeout(uhr);uhr=setTimeout(()=>$('ok').hidden=true,8000)}
+$('ok').onclick=()=>$('ok').hidden=true;
+function geladen(d,alt){const z=new Date(d.stand).toLocaleString('de-DE',{day:'numeric',month:'numeric',year:'numeric',hour:'2-digit',minute:'2-digit'});melden(alt===d.html?'✓ Datei geladen. Der Inhalt ist gleich geblieben, du hattest schon den Stand vom '+z+' Uhr.':'✓ Neue Datei geladen. Stand vom '+z+' Uhr.')}
 function weiter(html,stand){if(bioGeht&&!bioDa()&&(will||!rec.nein)){offen={html,stand};bild('bio')}else zeigen(html,stand);will=false}
-function sperren(){if(!key)return;key=roh=offen=null;bild('zu')}
-function msg(t){$('err').textContent=t;if(t&&!$('bar').hidden)$('st').textContent=t}
+function sperren(){if(!key)return;key=roh=offen=null;bild('zu');if(!$('ok').hidden){$('ok').hidden=true;msg($('ok').textContent)}}
+function msg(t){$('err').textContent=t;if(t&&!$('bar').hidden)melden(t)}
 const form=(id,fn)=>$(id).addEventListener('submit',async e=>{e.preventDefault();const b=e.target.querySelector('button');if(b.disabled)return;b.disabled=true;msg('');try{await fn()}catch(x){msg('Das hat nicht geklappt. Bitte noch einmal versuchen.')}b.disabled=false});
 form('fn',async()=>{const p=$('p1').value;if(p.length<8)return msg('Bitte mindestens 8 Zeichen.');if(p!==$('p2').value)return msg('Die Passwörter sind verschieden.');
  const salt=rnd(16),pk=await ableiten(p,salt,IT);roh=rnd(32);key=await aes(roh);
@@ -76,10 +81,12 @@ $('auf').onclick=async()=>{$('auf').disabled=true;msg('');try{const t=await bioA
 $('bioan').onclick=()=>{will=true;msg('Gib einmal dein Passwort ein, danach kannst du es einschalten.');$('p0').focus()};
 document.querySelectorAll('.f').forEach(i=>i.addEventListener('change',async()=>{const f=i.files[0];i.value='';if(!f)return;
  try{const html=await f.text();if(!html.includes('name="kompass-datei"'))return msg('Diese Datei passt nicht.');
-  const d={html,stand:f.lastModified||Date.now()};if(key){await sichern(d);zeigen(d.html,d.stand)}else if(rec?.v==3)return;else{offen=d;bild('neu')}}
+  // Stand steht in der Datei selbst, das Dateidatum ist auf dem iPhone unzuverlaessig
+  const d={html,stand:Date.parse(html.match(/name="kompass-datei" content="(\d{4}-[^"]+)"/)?.[1])||f.lastModified||Date.now()};
+  if(key){const alt=$('app').srcdoc;await sichern(d);zeigen(d.html,d.stand);geladen(d,alt)}else if(rec?.v==3){warte=d;msg('Datei gewählt. Entsperre die App, dann wird sie geladen.')}else{offen=d;bild('neu')}}
  catch(e){msg('Laden hat nicht geklappt. Bitte noch einmal versuchen.')}}));
 $('lock').onclick=sperren;$('weg').onclick=()=>$('weg2').hidden=false;
-$('weg3').onclick=async()=>{await db('readwrite',s=>s.delete('x'));rec=null;bild('load')};
+$('weg3').onclick=async()=>{await db('readwrite',s=>s.delete('x'));rec=warte=null;bild('load')};
 // Im Hintergrund sofort verdecken, nach einer Minute sperren
 document.addEventListener('visibilitychange',()=>{const h=document.visibilityState=='hidden';document.body.classList.toggle('blind',h);if(h)weg=Date.now();else if(weg&&Date.now()-weg>6e4)sperren()});
 const app=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches,ios=/iPhone|iPad|Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1;
